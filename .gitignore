@@ -1,4 +1,5 @@
 dist
 node_modules
 packaga-lock.json
-
+.idea
+*.iml
