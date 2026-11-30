@@ -204,6 +204,10 @@ describe("state/tv-status & status-poller & remote-controller", () => {
     await controller.sendDirection("right");
     await controller.accept();
     await controller.back();
+    await controller.volumeUp();
+    await controller.volumeDown();
+    await controller.quickMenu();
+    await controller.home();
 
     expect(wsClient.sendKey.mock.calls).toEqual([
       [REMOTE_KEYS.UP, "Click"],
@@ -212,7 +216,50 @@ describe("state/tv-status & status-poller & remote-controller", () => {
       [REMOTE_KEYS.RIGHT, "Click"],
       [REMOTE_KEYS.ENTER, "Click"],
       [REMOTE_KEYS.RETURN, "Click"],
+      ["KEY_VOLUP", "Click"],
+      ["KEY_VOLDOWN", "Click"],
+      ["KEY_MORE", "Click"],
+      ["KEY_HOME", "Click"],
     ]);
+
+    controller.stop();
+  });
+
+  it("does not send volume, quick menu, or home keys when the TV is offline", async () => {
+    vi.useFakeTimers();
+    const restClient: TvRestClient = {
+      getDeviceInfo: vi.fn(
+        async (): Promise<RestDeviceInfoResult> => ({
+          ok: false,
+          reason: "timeout",
+          message: "Timed out",
+        }),
+      ),
+    };
+    const wsClient = createMockWsClient();
+    const poller = new StatusPoller({
+      restClient,
+      host: "192.168.1.4",
+      port: 8001,
+      intervalMs: 5000,
+    });
+    const controller = new RemoteController({
+      config: DEFAULT_CONFIG,
+      poller,
+      wsClient,
+    });
+
+    controller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(controller.getState().status.network).toBe("offline");
+
+    await controller.volumeUp();
+    await controller.volumeDown();
+    await controller.quickMenu();
+    await controller.home();
+
+    expect(wsClient.sendKey).not.toHaveBeenCalled();
+    expect(controller.getState().feedback?.kind).toBe("error");
 
     controller.stop();
   });

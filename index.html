@@ -235,6 +235,54 @@
           Navigation
         </div>
 
+        <!-- Home & Menu -->
+        <div class="mx-auto mb-4 grid w-60 grid-cols-2 gap-2.5">
+          <button
+            id="btn-home"
+            type="button"
+            title="Home (H)"
+            class="flex items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-800/90 px-4 py-2.5 text-sm font-semibold text-slate-200 transition hover:bg-slate-700 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+          >
+            <svg
+              class="h-4 w-4"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m3 10 9-7 9 7" />
+              <path d="M5 9v11h5v-6h4v6h5V9" />
+            </svg>
+            Home
+          </button>
+
+          <button
+            id="btn-menu"
+            type="button"
+            title="Quick Settings (Q)"
+            class="flex items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-800/90 px-4 py-2.5 text-sm font-semibold text-slate-200 transition hover:bg-slate-700 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+          >
+            <svg
+              class="h-4 w-4"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M4 6h16" />
+              <path d="M4 12h16" />
+              <path d="M4 18h16" />
+            </svg>
+            Quick Settings
+          </button>
+        </div>
+
         <div class="mx-auto grid w-60 grid-cols-3 grid-rows-3 gap-2.5">
           <!-- Row 1 -->
           <div></div>
@@ -358,6 +406,63 @@
         </div>
       </section>
 
+      <!-- Volume Controls -->
+      <section
+        aria-label="Volume controls"
+        class="rounded-2xl border border-slate-800 bg-slate-900/90 p-4 shadow-xl shadow-black/40 space-y-2.5"
+      >
+        <div class="text-[11px] font-medium uppercase tracking-wider text-slate-400">
+          Volume
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <button
+            id="btn-vol-down"
+            type="button"
+            title="Volume Down (−)"
+            class="flex items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-3 text-sm font-semibold text-slate-100 transition hover:bg-slate-700 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100 cursor-pointer"
+          >
+            <svg
+              class="h-4 w-4"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M11 5 6 9H2v6h4l5 4V5z" />
+              <path d="M16 12h6" />
+            </svg>
+            Vol −
+          </button>
+
+          <button
+            id="btn-vol-up"
+            type="button"
+            title="Volume Up (+)"
+            class="flex items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-3 text-sm font-semibold text-slate-100 transition hover:bg-slate-700 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100 cursor-pointer"
+          >
+            <svg
+              class="h-4 w-4"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M11 5 6 9H2v6h4l5 4V5z" />
+              <path d="M16 12h6" />
+              <path d="M19 9v6" />
+            </svg>
+            Vol +
+          </button>
+        </div>
+      </section>
+
       <!-- Feedback & Keyboard Hints -->
       <footer
         class="rounded-2xl border border-slate-800/80 bg-slate-900/60 px-4 py-3 text-center space-y-1"
@@ -366,7 +471,7 @@
           Ready. Status updates every 5 seconds.
         </p>
         <p class="text-[11px] text-slate-500">
-          Keyboard: Arrows · Enter (Accept) · Esc / Backspace (Back)
+          Keyboard: Arrows · Enter (Accept) · Esc / Backspace (Back) · + / − (Volume) · H (Home) · Q (Quick Settings)
         </p>
       </footer>
     </main>

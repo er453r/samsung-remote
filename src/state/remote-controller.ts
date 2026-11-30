@@ -237,18 +237,34 @@ export class RemoteController {
 
   public async sendDirection(direction: Direction): Promise<void> {
     const key = DIRECTION_TO_KEY[direction];
-    await this.sendNavigationKey(key, `D-Pad ${direction.toUpperCase()}`);
+    await this.sendSimpleKey(key, `D-Pad ${direction.toUpperCase()}`);
   }
 
   public async accept(): Promise<void> {
-    await this.sendNavigationKey(REMOTE_KEYS.ENTER, "Accept");
+    await this.sendSimpleKey(REMOTE_KEYS.ENTER, "Accept");
   }
 
   public async back(): Promise<void> {
-    await this.sendNavigationKey(REMOTE_KEYS.RETURN, "Back");
+    await this.sendSimpleKey(REMOTE_KEYS.RETURN, "Back");
   }
 
-  private async sendNavigationKey(key: RemoteKey, label: string): Promise<void> {
+  public async volumeUp(): Promise<void> {
+    await this.sendSimpleKey(REMOTE_KEYS.VOLUME_UP, "Volume Up");
+  }
+
+  public async volumeDown(): Promise<void> {
+    await this.sendSimpleKey(REMOTE_KEYS.VOLUME_DOWN, "Volume Down");
+  }
+
+  public async quickMenu(): Promise<void> {
+    await this.sendSimpleKey(REMOTE_KEYS.QUICK_MENU, "Quick Settings");
+  }
+
+  public async home(): Promise<void> {
+    await this.sendSimpleKey(REMOTE_KEYS.HOME, "Home");
+  }
+
+  private async sendSimpleKey(key: RemoteKey, label: string): Promise<void> {
     if (this.statusSnapshot.network === "offline") {
       this.setFeedback("error", `Cannot send ${label}: TV is offline.`);
       return;
