@@ -6,6 +6,10 @@ export const REMOTE_KEYS = {
   RIGHT: "KEY_RIGHT",
   ENTER: "KEY_ENTER",
   RETURN: "KEY_RETURN",
+  VOLUME_UP: "KEY_VOLUP",
+  VOLUME_DOWN: "KEY_VOLDOWN",
+  QUICK_MENU: "KEY_MORE",
+  HOME: "KEY_HOME",
 } as const;
 
 export type RemoteKey = (typeof REMOTE_KEYS)[keyof typeof REMOTE_KEYS];

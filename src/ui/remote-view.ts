@@ -35,6 +35,10 @@ interface ViewElements {
   readonly btnRight: HTMLButtonElement;
   readonly btnAccept: HTMLButtonElement;
   readonly btnBack: HTMLButtonElement;
+  readonly btnHome: HTMLButtonElement;
+  readonly btnMenu: HTMLButtonElement;
+  readonly btnVolUp: HTMLButtonElement;
+  readonly btnVolDown: HTMLButtonElement;
   readonly labelFeedback: HTMLElement;
 }
 
@@ -69,6 +73,10 @@ function queryElements(): ViewElements {
     btnRight: getRequiredElement("btn-right", HTMLButtonElement),
     btnAccept: getRequiredElement("btn-accept", HTMLButtonElement),
     btnBack: getRequiredElement("btn-back", HTMLButtonElement),
+    btnHome: getRequiredElement("btn-home", HTMLButtonElement),
+    btnMenu: getRequiredElement("btn-menu", HTMLButtonElement),
+    btnVolUp: getRequiredElement("btn-vol-up", HTMLButtonElement),
+    btnVolDown: getRequiredElement("btn-vol-down", HTMLButtonElement),
     labelFeedback: getRequiredElement("label-feedback", HTMLElement),
   };
 }
@@ -170,10 +178,29 @@ export class RemoteView {
     this.el.btnBack.addEventListener("click", () => {
       void this.controller.back();
     });
+
+    this.el.btnHome.addEventListener("click", () => {
+      void this.controller.home();
+    });
+
+    this.el.btnMenu.addEventListener("click", () => {
+      void this.controller.quickMenu();
+    });
+
+    this.el.btnVolUp.addEventListener("click", () => {
+      void this.controller.volumeUp();
+    });
+
+    this.el.btnVolDown.addEventListener("click", () => {
+      void this.controller.volumeDown();
+    });
   }
 
   private handleKeyDown(event: KeyboardEvent): void {
     if (isEditableTarget(event.target)) {
+      return;
+    }
+    if (event.ctrlKey || event.metaKey || event.altKey) {
       return;
     }
 
@@ -202,6 +229,26 @@ export class RemoteView {
       case "Backspace":
         event.preventDefault();
         void this.controller.back();
+        break;
+      case "+":
+      case "=":
+        event.preventDefault();
+        void this.controller.volumeUp();
+        break;
+      case "-":
+      case "_":
+        event.preventDefault();
+        void this.controller.volumeDown();
+        break;
+      case "h":
+      case "H":
+        event.preventDefault();
+        void this.controller.home();
+        break;
+      case "q":
+      case "Q":
+        event.preventDefault();
+        void this.controller.quickMenu();
         break;
       default:
         break;
@@ -370,6 +417,10 @@ export class RemoteView {
     this.el.btnRight.disabled = navDisabled;
     this.el.btnAccept.disabled = navDisabled;
     this.el.btnBack.disabled = navDisabled;
+    this.el.btnHome.disabled = navDisabled;
+    this.el.btnMenu.disabled = navDisabled;
+    this.el.btnVolUp.disabled = navDisabled;
+    this.el.btnVolDown.disabled = navDisabled;
   }
 
   private renderFeedback(state: RemoteAppState): void {
