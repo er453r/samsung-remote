@@ -1,0 +1,9 @@
+.git
+.gitignore
+.idea
+*.iml
+dist
+node_modules
+skills
+Dockerfile
+.dockerignore
