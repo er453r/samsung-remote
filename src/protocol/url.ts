@@ -32,10 +32,14 @@ export function encodeClientName(name: string): string {
   return btoa(binary);
 }
 
-export function buildRestDeviceInfoUrl(host: string, port: number): string {
-  const scheme = isSslPort(port) ? "https" : "http";
+/**
+ * Builds the HTTPS URL opened in a browser tab so the user can accept
+ * the TV's self-signed TLS certificate on port 8002 before using `wss://`.
+ * Never fetched via JavaScript.
+ */
+export function buildTlsTrustUrl(host: string, port = 8002): string {
   const normalizedHost = normalizeHost(host);
-  return `${scheme}://${normalizedHost}:${String(port)}/api/v2/`;
+  return `https://${normalizedHost}:${String(port)}/api/v2/`;
 }
 
 export function buildRemoteWsUrl(options: RemoteWsUrlOptions): string {

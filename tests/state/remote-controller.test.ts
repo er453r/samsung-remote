@@ -3,33 +3,50 @@ import { DEFAULT_CONFIG } from "../../src/config/defaults";
 import { REMOTE_KEYS } from "../../src/protocol/keys";
 import { RemoteController } from "../../src/state/remote-controller";
 import { StatusPoller } from "../../src/state/status-poller";
-import {
-  derivePowerStatus,
-  deriveTvStatusFromRestResult,
-} from "../../src/state/tv-status";
-import type {
-  RestDeviceInfoResult,
-  TvRestClient,
-} from "../../src/transport/rest-client";
+import { deriveTvStatusFromWs } from "../../src/state/tv-status";
 import type {
   TvWsClient,
   WsConnectionSnapshot,
   WsStateListener,
 } from "../../src/transport/ws-client";
 
-function createMockWsClient(): TvWsClient & {
+interface MockWsClient extends TvWsClient {
+  connect: ReturnType<typeof vi.fn>;
   sendKey: ReturnType<typeof vi.fn>;
   holdKey: ReturnType<typeof vi.fn>;
-} {
-  const listeners = new Set<WsStateListener>();
-  const snapshot: WsConnectionSnapshot = {
-    status: "disconnected",
-    hasToken: false,
+  setTarget: ReturnType<typeof vi.fn>;
+  setState(next: Partial<WsConnectionSnapshot>, open?: boolean): void;
+  setPort(port: number): void;
+}
+
+function createMockWsClient(initial?: {
+  host?: string;
+  port?: number;
+  hasToken?: boolean;
+  status?: WsConnectionSnapshot["status"];
+  open?: boolean;
+}): MockWsClient {
+  let host = initial?.host ?? "192.168.1.4";
+  let port = initial?.port ?? 8002;
+  let open = initial?.open ?? false;
+  let snapshot: WsConnectionSnapshot = {
+    status: initial?.status ?? "disconnected",
+    hasToken: initial?.hasToken ?? false,
     errorMessage: undefined,
     likelyTlsCertificateError: false,
   };
-  return {
+  const listeners = new Set<WsStateListener>();
+
+  const emit = (): void => {
+    for (const listener of listeners) {
+      listener(snapshot);
+    }
+  };
+
+  const client: MockWsClient = {
     getSnapshot: () => snapshot,
+    getTarget: () => ({ host, port }),
+    isOpen: () => open,
     subscribe: (listener) => {
       listeners.add(listener);
       listener(snapshot);
@@ -37,126 +54,220 @@ function createMockWsClient(): TvWsClient & {
         listeners.delete(listener);
       };
     },
-    setTarget: vi.fn(),
-    connect: vi.fn(async () => undefined),
-    disconnect: vi.fn(),
-    clearToken: vi.fn(),
+    setTarget: vi.fn((nextHost: string, nextPort: number) => {
+      host = nextHost;
+      port = nextPort;
+      open = false;
+      snapshot = {
+        ...snapshot,
+        status: "disconnected",
+        errorMessage: undefined,
+        likelyTlsCertificateError: false,
+      };
+      emit();
+    }),
+    connect: vi.fn(async () => {
+      open = true;
+      snapshot = {
+        status: "connected",
+        hasToken: true,
+        errorMessage: undefined,
+        likelyTlsCertificateError: false,
+      };
+      emit();
+    }),
+    disconnect: vi.fn(() => {
+      open = false;
+      snapshot = {
+        ...snapshot,
+        status: "disconnected",
+      };
+      emit();
+    }),
+    clearToken: vi.fn(() => {
+      open = false;
+      snapshot = {
+        status: "disconnected",
+        hasToken: false,
+        errorMessage: undefined,
+        likelyTlsCertificateError: false,
+      };
+      emit();
+    }),
     sendKey: vi.fn(async () => undefined),
     holdKey: vi.fn(async () => undefined),
+    setState(next, nextOpen) {
+      if (nextOpen !== undefined) {
+        open = nextOpen;
+      }
+      snapshot = { ...snapshot, ...next };
+      emit();
+    },
+    setPort(nextPort) {
+      port = nextPort;
+    },
   };
+
+  return client;
 }
 
-describe("state/tv-status & status-poller & remote-controller", () => {
+describe("state/tv-status & status-poller & remote-controller (WS-only)", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  it("derives power states accurately", () => {
-    expect(derivePowerStatus("on")).toBe("on");
-    expect(derivePowerStatus("standby")).toBe("off");
-    expect(derivePowerStatus("off")).toBe("off");
-    expect(derivePowerStatus(undefined)).toBe("unknown");
+  it("derives TV online/offline and power on/off states from WebSocket snapshots", () => {
+    const now = new Date("2026-12-01T00:00:00Z");
 
-    const now = new Date("2026-11-30T16:00:00Z");
-    const onlineStandby = deriveTvStatusFromRestResult(
+    const openStatus = deriveTvStatusFromWs(
       {
-        ok: true,
-        device: {
-          id: "1",
-          name: "Samsung The Frame 65",
-          modelName: "QE65LS03BAUXXH",
-          os: "Tizen",
-          powerState: "standby",
-          tokenAuthSupport: true,
-          frameTvSupport: true,
-          networkType: "wired",
-          wifiMac: undefined,
-          version: "2.0.25",
-        },
+        status: "connected",
+        hasToken: true,
+        errorMessage: undefined,
+        likelyTlsCertificateError: false,
       },
+      true,
       now,
+      false,
     );
-    expect(onlineStandby.network).toBe("online");
-    expect(onlineStandby.power).toBe("off");
+    expect(openStatus.network).toBe("online");
+    expect(openStatus.power).toBe("on");
 
-    const offline = deriveTvStatusFromRestResult(
-      { ok: false, reason: "timeout", message: "Timed out" },
+    const unavailableStatus = deriveTvStatusFromWs(
+      {
+        status: "error",
+        hasToken: true,
+        errorMessage: "TV WebSocket unreachable (timed out)",
+        likelyTlsCertificateError: false,
+      },
+      false,
       now,
+      false,
     );
-    expect(offline.network).toBe("offline");
-    expect(offline.power).toBe("unknown");
+    expect(unavailableStatus.network).toBe("offline");
+    expect(unavailableStatus.power).toBe("off");
+
+    const tlsCertStatus = deriveTvStatusFromWs(
+      {
+        status: "error",
+        hasToken: false,
+        errorMessage: "WebSocket TLS handshake failed",
+        likelyTlsCertificateError: true,
+      },
+      false,
+      now,
+      true,
+    );
+    expect(tlsCertStatus.network).toBe("offline");
+    expect(tlsCertStatus.power).toBe("unknown");
+
+    const unpairedStatus = deriveTvStatusFromWs(
+      {
+        status: "disconnected",
+        hasToken: false,
+        errorMessage: undefined,
+        likelyTlsCertificateError: false,
+      },
+      false,
+      undefined,
+      true,
+    );
+    expect(unpairedStatus.network).toBe("unpaired");
+    expect(unpairedStatus.power).toBe("unknown");
   });
 
-  it("polls every 5 seconds without overlapping in-flight requests", async () => {
+  it("does not auto-connect in the background when unpaired on port 8002, preventing pairing spam", async () => {
     vi.useFakeTimers();
-    let callCount = 0;
-    const restClient: TvRestClient = {
-      getDeviceInfo: vi.fn(async (): Promise<RestDeviceInfoResult> => {
-        callCount += 1;
-        return {
-          ok: true,
-          device: {
-            id: "1",
-            name: "Samsung The Frame 65",
-            modelName: "QE65LS03BAUXXH",
-            os: "Tizen",
-            powerState: callCount === 1 ? "standby" : "on",
-            tokenAuthSupport: true,
-            frameTvSupport: true,
-            networkType: "wired",
-            wifiMac: undefined,
-            version: "2.0.25",
-          },
-        };
-      }),
-    };
-
+    const wsClient = createMockWsClient({ port: 8002, hasToken: false });
     const poller = new StatusPoller({
-      restClient,
-      host: "192.168.1.4",
-      port: 8001,
+      wsClient,
       intervalMs: 5000,
+      probeTimeoutMs: 3000,
     });
 
     poller.start();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(callCount).toBe(1);
-    expect(poller.getSnapshot().power).toBe("off");
+    await vi.advanceTimersByTimeAsync(10_000);
 
-    await vi.advanceTimersByTimeAsync(5000);
-    expect(callCount).toBe(2);
+    expect(wsClient.connect).not.toHaveBeenCalled();
+    expect(poller.getSnapshot().network).toBe("unpaired");
+    expect(poller.getSnapshot().power).toBe("unknown");
+
+    // Explicit manual refresh DOES initiate connection
+    await poller.pollNow({ forceConnect: true });
+    expect(wsClient.connect).toHaveBeenCalledTimes(1);
+    expect(poller.getSnapshot().network).toBe("online");
     expect(poller.getSnapshot().power).toBe("on");
 
     poller.stop();
   });
 
-  it("guards separate powerOn/powerOffStandby and dispatches powerToggle, fullOff, d-pad, accept, and back", async () => {
+  it("checks WebSocket availability every 5 seconds when paired and tracks TV going off and back on", async () => {
     vi.useFakeTimers();
-    let powerState = "standby";
-    const restClient: TvRestClient = {
-      getDeviceInfo: vi.fn(async (): Promise<RestDeviceInfoResult> => ({
-        ok: true,
-        device: {
-          id: "1",
-          name: "Samsung The Frame 65",
-          modelName: "QE65LS03BAUXXH",
-          os: "Tizen",
-          powerState,
-          tokenAuthSupport: true,
-          frameTvSupport: true,
-          networkType: "wired",
-          wifiMac: undefined,
-          version: "2.0.25",
-        },
-      })),
-    };
+    const wsClient = createMockWsClient({ port: 8002, hasToken: true });
 
-    const wsClient = createMockWsClient();
+    let tvReachable = false;
+    wsClient.connect.mockImplementation(async () => {
+      if (!tvReachable) {
+        wsClient.setState(
+          {
+            status: "error",
+            errorMessage: "TV WebSocket unreachable (timed out)",
+            likelyTlsCertificateError: false,
+          },
+          false,
+        );
+        throw new Error("TV WebSocket unreachable (timed out)");
+      }
+      wsClient.setState(
+        {
+          status: "connected",
+          hasToken: true,
+          errorMessage: undefined,
+          likelyTlsCertificateError: false,
+        },
+        true,
+      );
+    });
+
     const poller = new StatusPoller({
-      restClient,
-      host: "192.168.1.4",
-      port: 8001,
+      wsClient,
       intervalMs: 5000,
+      probeTimeoutMs: 3000,
+    });
+
+    poller.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(wsClient.connect).toHaveBeenCalledWith(3000);
+    expect(poller.getSnapshot().network).toBe("offline");
+    expect(poller.getSnapshot().power).toBe("off");
+
+    // TV turns on -> next 5s interval detects WS open
+    tvReachable = true;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(poller.getSnapshot().network).toBe("online");
+    expect(poller.getSnapshot().power).toBe("on");
+
+    // While WS remains open, interval does not reconnect redundantly
+    const callsAfterOnline = wsClient.connect.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(wsClient.connect).toHaveBeenCalledTimes(callsAfterOnline);
+    expect(poller.getSnapshot().power).toBe("on");
+
+    // TV closes WebSocket when powered off -> immediately reflects off
+    wsClient.setState({ status: "disconnected" }, false);
+    expect(poller.getSnapshot().network).toBe("offline");
+    expect(poller.getSnapshot().power).toBe("off");
+
+    poller.stop();
+  });
+
+  it("dispatches power toggle, full off, navigation, volume, and port changes without offline lockouts", async () => {
+    vi.useFakeTimers();
+    const wsClient = createMockWsClient({ port: 8002, hasToken: false });
+    const poller = new StatusPoller({
+      wsClient,
+      intervalMs: 5000,
+      probeTimeoutMs: 3000,
     });
     const controller = new RemoteController({
       config: DEFAULT_CONFIG,
@@ -167,36 +278,13 @@ describe("state/tv-status & status-poller & remote-controller", () => {
     controller.start();
     await vi.advanceTimersByTimeAsync(0);
 
-    // Already in standby -> powerOffStandby is guarded (no WS send)
-    await controller.powerOffStandby();
-    expect(wsClient.sendKey).not.toHaveBeenCalled();
-
-    // Turn on works from standby
-    await controller.powerOn();
-    expect(wsClient.sendKey).toHaveBeenCalledWith(REMOTE_KEYS.POWER, "Click");
-
-    // Simulate TV now on after post-power poll
-    powerState = "on";
-    await vi.advanceTimersByTimeAsync(DEFAULT_CONFIG.postPowerPollDelayMs);
-    expect(controller.getState().status.power).toBe("on");
-
-    // Now powerOn is guarded, powerOffStandby works
-    wsClient.sendKey.mockClear();
-    await controller.powerOn();
-    expect(wsClient.sendKey).not.toHaveBeenCalled();
-
-    await controller.powerOffStandby();
-    expect(wsClient.sendKey).toHaveBeenCalledWith(REMOTE_KEYS.POWER, "Click");
-
-    // Power Toggle & Full Off 3s hold
-    wsClient.sendKey.mockClear();
+    // Even before WS is open (unpaired/offline), buttons are NOT blocked and dispatch via WS
     await controller.powerToggle();
     expect(wsClient.sendKey).toHaveBeenCalledWith(REMOTE_KEYS.POWER, "Click");
 
     await controller.powerOffFull();
     expect(wsClient.holdKey).toHaveBeenCalledWith(REMOTE_KEYS.POWER, 3000);
 
-    // D-pad, Accept, Back
     wsClient.sendKey.mockClear();
     await controller.sendDirection("up");
     await controller.sendDirection("down");
@@ -222,26 +310,21 @@ describe("state/tv-status & status-poller & remote-controller", () => {
       ["KEY_HOME", "Click"],
     ]);
 
+    // Switching WS port updates wsClient target without REST
+    controller.updateWsPort(8001);
+    expect(wsClient.setTarget).toHaveBeenCalledWith("192.168.1.4", 8001);
+    expect(controller.getState().wsPort).toBe(8001);
+
     controller.stop();
   });
 
-  it("does not send volume, quick menu, or home keys when the TV is offline", async () => {
-    vi.useFakeTimers();
-    const restClient: TvRestClient = {
-      getDeviceInfo: vi.fn(
-        async (): Promise<RestDeviceInfoResult> => ({
-          ok: false,
-          reason: "timeout",
-          message: "Timed out",
-        }),
-      ),
-    };
-    const wsClient = createMockWsClient();
+  it("surfaces WebSocket errors as error feedback when a key send fails", async () => {
+    const wsClient = createMockWsClient({ port: 8002, hasToken: true });
+    wsClient.sendKey.mockRejectedValueOnce(new Error("TV WebSocket unreachable"));
     const poller = new StatusPoller({
-      restClient,
-      host: "192.168.1.4",
-      port: 8001,
+      wsClient,
       intervalMs: 5000,
+      probeTimeoutMs: 3000,
     });
     const controller = new RemoteController({
       config: DEFAULT_CONFIG,
@@ -249,18 +332,10 @@ describe("state/tv-status & status-poller & remote-controller", () => {
       wsClient,
     });
 
-    controller.start();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(controller.getState().status.network).toBe("offline");
-
     await controller.volumeUp();
-    await controller.volumeDown();
-    await controller.quickMenu();
-    await controller.home();
-
-    expect(wsClient.sendKey).not.toHaveBeenCalled();
     expect(controller.getState().feedback?.kind).toBe("error");
-
-    controller.stop();
+    expect(controller.getState().feedback?.message).toBe(
+      "TV WebSocket unreachable",
+    );
   });
 });

@@ -147,4 +147,51 @@ describe("transport/ws-client", () => {
     await expect(connectPromise).rejects.toThrow(/TLS handshake failed/);
     expect(client.getSnapshot().likelyTlsCertificateError).toBe(true);
   });
+
+  it("treats pre-open error when already paired as TV unavailable rather than likelyTlsCertificateError", async () => {
+    const tokenStore = new MemoryTokenStore();
+    tokenStore.setToken("192.168.1.4", "saved-tok");
+    let socket: FakeWebSocket | undefined;
+    const client = new BrowserTvWsClient({
+      host: "192.168.1.4",
+      port: 8002,
+      clientName: "SamsungWebRemote",
+      connectTimeoutMs: 5000,
+      tokenStore,
+      webSocketFactory: (url) => {
+        socket = new FakeWebSocket(url);
+        return socket;
+      },
+    });
+
+    const connectPromise = client.connect(3000);
+    socket?.triggerError();
+
+    await expect(connectPromise).rejects.toThrow(/unavailable/);
+    expect(client.getSnapshot().likelyTlsCertificateError).toBe(false);
+    expect(client.isOpen()).toBe(false);
+  });
+
+  it("handles ms.channel.timeOut during handshake cleanly", async () => {
+    let socket: FakeWebSocket | undefined;
+    const client = new BrowserTvWsClient({
+      host: "192.168.1.4",
+      port: 8002,
+      clientName: "SamsungWebRemote",
+      connectTimeoutMs: 5000,
+      tokenStore: new MemoryTokenStore(),
+      webSocketFactory: (url) => {
+        socket = new FakeWebSocket(url);
+        return socket;
+      },
+    });
+
+    const connectPromise = client.connect();
+    socket?.triggerOpen();
+    socket?.triggerMessage({ event: "ms.channel.timeOut" });
+
+    await expect(connectPromise).rejects.toThrow(/ms\.channel\.timeOut/);
+    expect(client.getSnapshot().status).toBe("error");
+    expect(client.isOpen()).toBe(false);
+  });
 });

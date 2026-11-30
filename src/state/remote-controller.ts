@@ -22,7 +22,6 @@ export interface ActivityFeedback {
 
 export interface RemoteAppState {
   readonly host: string;
-  readonly restPort: number;
   readonly wsPort: number;
   readonly pollIntervalMs: number;
   readonly status: TvStatusSnapshot;
@@ -42,7 +41,6 @@ export interface RemoteControllerOptions {
 
 export class RemoteController {
   private host: string;
-  private readonly restPort: number;
   private wsPort: number;
   private readonly pollIntervalMs: number;
   private readonly fullOffHoldMs: number;
@@ -63,7 +61,6 @@ export class RemoteController {
 
   public constructor(options: RemoteControllerOptions) {
     this.host = options.config.host;
-    this.restPort = options.config.restPort;
     this.wsPort = options.config.wsPort;
     this.pollIntervalMs = options.config.pollIntervalMs;
     this.fullOffHoldMs = options.config.fullOffHoldMs;
@@ -79,7 +76,6 @@ export class RemoteController {
   public getState(): RemoteAppState {
     return {
       host: this.host,
-      restPort: this.restPort,
       wsPort: this.wsPort,
       pollIntervalMs: this.pollIntervalMs,
       status: this.statusSnapshot,
@@ -101,13 +97,6 @@ export class RemoteController {
     if (this.unsubscribePoller === null) {
       this.unsubscribePoller = this.poller.subscribe((status) => {
         this.statusSnapshot = status;
-        if (status.device !== undefined) {
-          const targetWsPort = status.device.tokenAuthSupport ? 8002 : 8001;
-          if (targetWsPort !== this.wsPort) {
-            this.wsPort = targetWsPort;
-            this.wsClient.setTarget(this.host, this.wsPort);
-          }
-        }
         this.emit();
       });
     }
@@ -146,14 +135,28 @@ export class RemoteController {
       return;
     }
     this.host = trimmed;
-    this.wsPort = 8002;
-    this.poller.setTarget(this.host, this.restPort);
     this.wsClient.setTarget(this.host, this.wsPort);
-    this.setFeedback("info", `Switched target TV to ${this.host}`);
+    this.poller.resetTarget();
+    this.setFeedback("info", `Switched target TV to ${this.host}:${String(this.wsPort)}`);
+  }
+
+  public updateWsPort(port: number): void {
+    if (port !== 8001 && port !== 8002) {
+      this.setFeedback("error", "WebSocket port must be 8002 (WSS) or 8001 (WS).");
+      return;
+    }
+    if (port === this.wsPort) {
+      return;
+    }
+    this.wsPort = port;
+    this.wsClient.setTarget(this.host, this.wsPort);
+    this.poller.resetTarget();
+    const scheme = port === 8002 ? "WSS" : "WS";
+    this.setFeedback("info", `Switched WebSocket port to ${String(port)} (${scheme}).`);
   }
 
   public async refreshStatus(): Promise<void> {
-    await this.poller.pollNow();
+    await this.poller.pollNow({ forceConnect: true });
   }
 
   public async reconnectWs(): Promise<void> {
@@ -165,52 +168,19 @@ export class RemoteController {
 
   public clearToken(): void {
     this.wsClient.clearToken();
+    this.poller.resetTarget();
     this.setFeedback("info", "Cleared saved pairing token for this TV.");
   }
 
-  public async powerOn(): Promise<void> {
-    if (this.statusSnapshot.network === "offline") {
-      this.setFeedback(
-        "error",
-        "TV is offline. Turning on from deep offline requires Wake-on-LAN (not available directly from a browser).",
-      );
-      return;
-    }
-    if (this.statusSnapshot.power === "on") {
-      this.setFeedback("info", "TV is already on.");
-      return;
-    }
-
-    await this.runCommand("Turning TV on…", async () => {
+  public async powerToggle(): Promise<void> {
+    await this.runCommand("Sending Power…", async () => {
       await this.wsClient.sendKey(REMOTE_KEYS.POWER, "Click");
-      this.setFeedback("success", "Sent Power On (KEY_POWER).");
-      this.schedulePostPowerRefresh();
-    });
-  }
-
-  public async powerOffStandby(): Promise<void> {
-    if (this.statusSnapshot.network === "offline") {
-      this.setFeedback("error", "TV is already offline.");
-      return;
-    }
-    if (this.statusSnapshot.power === "off") {
-      this.setFeedback("info", "TV is already in Standby / Off.");
-      return;
-    }
-
-    await this.runCommand("Putting TV in Standby…", async () => {
-      await this.wsClient.sendKey(REMOTE_KEYS.POWER, "Click");
-      this.setFeedback("success", "Sent Standby / Off (KEY_POWER).");
+      this.setFeedback("success", "Sent Power (KEY_POWER).");
       this.schedulePostPowerRefresh();
     });
   }
 
   public async powerOffFull(): Promise<void> {
-    if (this.statusSnapshot.network === "offline") {
-      this.setFeedback("error", "TV is already offline.");
-      return;
-    }
-
     const seconds = (this.fullOffHoldMs / 1000).toFixed(0);
     await this.runCommand(`Holding Power (${seconds}s)…`, async () => {
       await this.wsClient.holdKey(REMOTE_KEYS.POWER, this.fullOffHoldMs);
@@ -218,19 +188,6 @@ export class RemoteController {
         "success",
         `Sent Full Power Off (KEY_POWER held ${seconds}s).`,
       );
-      this.schedulePostPowerRefresh();
-    });
-  }
-
-  public async powerToggle(): Promise<void> {
-    if (this.statusSnapshot.network === "offline") {
-      this.setFeedback("error", "TV is offline and unreachable.");
-      return;
-    }
-
-    await this.runCommand("Toggling power…", async () => {
-      await this.wsClient.sendKey(REMOTE_KEYS.POWER, "Click");
-      this.setFeedback("success", "Sent Power Toggle (KEY_POWER).");
       this.schedulePostPowerRefresh();
     });
   }
@@ -265,11 +222,6 @@ export class RemoteController {
   }
 
   private async sendSimpleKey(key: RemoteKey, label: string): Promise<void> {
-    if (this.statusSnapshot.network === "offline") {
-      this.setFeedback("error", `Cannot send ${label}: TV is offline.`);
-      return;
-    }
-
     await this.runCommand(`Sending ${label}…`, async () => {
       await this.wsClient.sendKey(key, "Click");
       this.setFeedback("success", `Sent ${label} (${key}).`);

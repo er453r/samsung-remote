@@ -36,9 +36,11 @@ export type WebSocketFactory = (url: string) => WebSocketLike;
 
 export interface TvWsClient {
   getSnapshot(): WsConnectionSnapshot;
+  getTarget(): { readonly host: string; readonly port: number };
+  isOpen(): boolean;
   subscribe(listener: WsStateListener): () => void;
   setTarget(host: string, port: number): void;
-  connect(): Promise<void>;
+  connect(timeoutMs?: number): Promise<void>;
   disconnect(): void;
   clearToken(): void;
   sendKey(key: RemoteKey, action?: RemoteKeyAction): Promise<void>;
@@ -96,6 +98,18 @@ export class BrowserTvWsClient implements TvWsClient {
 
   public getSnapshot(): WsConnectionSnapshot {
     return this.snapshot;
+  }
+
+  public getTarget(): { readonly host: string; readonly port: number } {
+    return { host: this.host, port: this.port };
+  }
+
+  public isOpen(): boolean {
+    return (
+      this.socket !== null &&
+      this.socket.readyState === WS_OPEN &&
+      this.snapshot.status === "connected"
+    );
   }
 
   public subscribe(listener: WsStateListener): () => void {
@@ -158,15 +172,16 @@ export class BrowserTvWsClient implements TvWsClient {
     }
   }
 
-  public async connect(): Promise<void> {
-    if (this.socket !== null && this.socket.readyState === WS_OPEN && this.snapshot.status === "connected") {
+  public async connect(timeoutMs?: number): Promise<void> {
+    if (this.isOpen()) {
       return;
     }
     if (this.connectPromise !== null) {
       return this.connectPromise;
     }
 
-    this.connectPromise = this.openConnection().finally(() => {
+    const effectiveTimeoutMs = timeoutMs ?? this.connectTimeoutMs;
+    this.connectPromise = this.openConnection(effectiveTimeoutMs).finally(() => {
       this.connectPromise = null;
     });
     return this.connectPromise;
@@ -199,21 +214,36 @@ export class BrowserTvWsClient implements TvWsClient {
     }
   }
 
-  private openConnection(): Promise<void> {
+  private openConnection(timeoutMs: number): Promise<void> {
     this.disconnect();
 
     const savedToken = this.tokenStore.getToken(this.host);
     const ssl = isSslPort(this.port);
-    const url = buildRemoteWsUrl({
-      host: this.host,
-      port: this.port,
-      clientName: this.clientName,
-      token: savedToken,
-    });
+    const hasSavedToken = savedToken !== undefined;
+
+    let url: string;
+    try {
+      url = buildRemoteWsUrl({
+        host: this.host,
+        port: this.port,
+        clientName: this.clientName,
+        token: savedToken,
+      });
+    } catch (error: unknown) {
+      const message =
+        error instanceof Error ? error.message : "Invalid TV WebSocket target";
+      this.updateSnapshot({
+        status: "error",
+        hasToken: hasSavedToken,
+        errorMessage: message,
+        likelyTlsCertificateError: false,
+      });
+      return Promise.reject(new Error(message));
+    }
 
     this.updateSnapshot({
       status: "connecting",
-      hasToken: savedToken !== undefined,
+      hasToken: hasSavedToken,
       errorMessage: undefined,
       likelyTlsCertificateError: false,
     });
@@ -230,9 +260,9 @@ export class BrowserTvWsClient implements TvWsClient {
           error instanceof Error ? error.message : "Failed to create WebSocket";
         this.updateSnapshot({
           status: "error",
-          hasToken: savedToken !== undefined,
+          hasToken: hasSavedToken,
           errorMessage: message,
-          likelyTlsCertificateError: ssl,
+          likelyTlsCertificateError: ssl && !hasSavedToken,
         });
         reject(new Error(message));
         return;
@@ -248,15 +278,15 @@ export class BrowserTvWsClient implements TvWsClient {
         this.teardownSocket(socket);
         const message = opened
           ? "Timed out waiting for TV approval on screen"
-          : "Timed out connecting to TV WebSocket";
+          : "TV WebSocket unreachable (timed out)";
         this.updateSnapshot({
           status: "error",
           hasToken: this.tokenStore.getToken(this.host) !== undefined,
           errorMessage: message,
-          likelyTlsCertificateError: ssl && !opened,
+          likelyTlsCertificateError: ssl && !opened && !hasSavedToken,
         });
         reject(new Error(message));
-      }, this.connectTimeoutMs);
+      }, timeoutMs);
 
       const finishResolve = (): void => {
         if (settled) {
@@ -291,8 +321,8 @@ export class BrowserTvWsClient implements TvWsClient {
         opened = true;
         if (!settled) {
           this.updateSnapshot({
-            status: savedToken === undefined ? "awaiting_approval" : "connecting",
-            hasToken: savedToken !== undefined,
+            status: hasSavedToken ? "connecting" : "awaiting_approval",
+            hasToken: hasSavedToken,
             errorMessage: undefined,
             likelyTlsCertificateError: false,
           });
@@ -344,6 +374,15 @@ export class BrowserTvWsClient implements TvWsClient {
           return;
         }
 
+        if (parsed.type === "channel.timeout") {
+          finishReject(
+            "error",
+            "TV WebSocket handshake timed out (ms.channel.timeOut).",
+            false,
+          );
+          return;
+        }
+
         if (parsed.type === "error") {
           if (!settled) {
             finishReject("error", parsed.message, false);
@@ -358,21 +397,23 @@ export class BrowserTvWsClient implements TvWsClient {
 
       socket.onerror = () => {
         if (!settled) {
-          const message =
-            ssl && !opened
-              ? "WebSocket TLS handshake failed. Trust the TV certificate on port 8002 first."
+          const likelyTls = ssl && !opened && !hasSavedToken;
+          const message = likelyTls
+            ? "WebSocket TLS handshake failed. Trust the TV certificate on port 8002 first."
+            : ssl && !opened
+              ? "TV WebSocket unavailable on port 8002 (TV may be off or certificate needs trust)."
               : "WebSocket connection error";
-          finishReject("error", message, ssl && !opened);
+          finishReject("error", message, likelyTls);
         }
       };
 
       socket.onclose = () => {
         if (!settled) {
-          const message =
-            ssl && !opened
-              ? "WebSocket closed before opening (likely untrusted self-signed cert on port 8002)."
-              : "TV closed the WebSocket connection";
-          finishReject("error", message, ssl && !opened);
+          const likelyTls = ssl && !opened && !hasSavedToken;
+          const message = likelyTls
+            ? "WebSocket closed before opening (likely untrusted self-signed cert on port 8002)."
+            : "TV closed the WebSocket connection";
+          finishReject("error", message, likelyTls);
           return;
         }
 

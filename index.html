@@ -21,14 +21,14 @@
             >
               Samsung Smart TV
             </h1>
-            <p id="tv-model" class="truncate text-xs text-slate-400">
-              Checking device info…
+            <p id="tv-model" class="truncate font-mono text-xs text-slate-400">
+              wss://192.168.1.4:8002
             </p>
           </div>
           <button
             id="btn-refresh"
             type="button"
-            title="Refresh TV status now"
+            title="Check WebSocket availability now"
             class="shrink-0 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700 active:scale-95 cursor-pointer"
           >
             Refresh
@@ -44,8 +44,17 @@
             placeholder="192.168.1.4"
             autocomplete="off"
             spellcheck="false"
-            class="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-xs text-slate-100 placeholder-slate-500 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500"
+            class="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-xs text-slate-100 placeholder-slate-500 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500"
           />
+          <label for="ws-port-select" class="sr-only">WebSocket Port</label>
+          <select
+            id="ws-port-select"
+            title="WebSocket port (8002 WSS for 2018+ TVs, 8001 WS for older models)"
+            class="shrink-0 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 font-mono text-xs text-slate-200 focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500 cursor-pointer"
+          >
+            <option value="8002" selected>8002</option>
+            <option value="8001">8001</option>
+          </select>
           <button
             type="submit"
             class="shrink-0 rounded-lg bg-slate-800 border border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700 active:scale-95 cursor-pointer"
@@ -54,11 +63,11 @@
           </button>
         </form>
 
-        <!-- Status Badges (5s Interval) -->
+        <!-- Status Badges (WebSocket Availability, 5s Interval) -->
         <div class="mt-4 grid grid-cols-2 gap-2.5">
           <div class="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5">
             <div class="text-[10px] font-medium uppercase tracking-wider text-slate-500">
-              Network
+              WebSocket
             </div>
             <div class="mt-1 flex items-center gap-2">
               <span
@@ -120,10 +129,7 @@
         </div>
 
         <div class="mt-1.5 flex items-center justify-between text-[11px] text-slate-500">
-          <span id="label-last-checked">Polling every 5s…</span>
-          <span id="label-frame-badge" class="hidden rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
-            Frame TV
-          </span>
+          <span id="label-last-checked">WS check every 5s…</span>
         </div>
       </header>
 
@@ -164,9 +170,10 @@
 
         <div class="grid grid-cols-2 gap-2.5">
           <button
-            id="btn-power-on"
+            id="btn-power-toggle"
             type="button"
-            class="flex items-center justify-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-600/20 px-4 py-3 text-sm font-semibold text-emerald-200 transition hover:bg-emerald-600/35 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100 cursor-pointer"
+            title="Send KEY_POWER over WebSocket (toggles On / Standby)"
+            class="flex items-center justify-center gap-2 rounded-xl border border-sky-500/40 bg-sky-600/20 px-4 py-3 text-sm font-semibold text-sky-200 transition hover:bg-sky-600/35 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100 cursor-pointer"
           >
             <svg
               class="h-4 w-4"
@@ -181,12 +188,13 @@
               <path d="M12 2v10" />
               <path d="M18.36 6.64a9 9 0 1 1-12.73 0" />
             </svg>
-            Turn On
+            Power
           </button>
 
           <button
-            id="btn-power-off"
+            id="btn-power-full-off"
             type="button"
+            title="Hold KEY_POWER for 3 seconds (powers Frame TV completely off)"
             class="flex items-center justify-center gap-2 rounded-xl border border-rose-500/40 bg-rose-600/20 px-4 py-3 text-sm font-semibold text-rose-200 transition hover:bg-rose-600/35 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100 cursor-pointer"
           >
             <svg
@@ -202,26 +210,7 @@
               <path d="M12 2v10" />
               <path d="M18.36 6.64a9 9 0 1 1-12.73 0" />
             </svg>
-            Turn Off
-          </button>
-        </div>
-
-        <div class="grid grid-cols-2 gap-2.5">
-          <button
-            id="btn-power-toggle"
-            type="button"
-            class="rounded-xl border border-slate-700 bg-slate-800/90 px-3 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-700 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100 cursor-pointer"
-          >
-            Power Toggle
-          </button>
-
-          <button
-            id="btn-power-full-off"
-            type="button"
-            title="Hold KEY_POWER for 3 seconds (powers Frame TV completely off)"
-            class="rounded-xl border border-rose-500/30 bg-slate-950/70 px-3 py-2 text-xs font-medium text-rose-300 transition hover:bg-rose-950/60 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100 cursor-pointer"
-          >
-            Full Off (3s Hold)
+            Full Off (3s)
           </button>
         </div>
       </section>

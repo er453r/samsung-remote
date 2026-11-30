@@ -1,14 +1,11 @@
-import type { RawPowerState, TvDeviceInfo } from "../protocol/types";
-import type { RestDeviceInfoResult } from "../transport/rest-client";
+import type { WsConnectionSnapshot } from "../transport/ws-client";
 
-export type TvNetworkStatus = "checking" | "online" | "offline";
+export type TvNetworkStatus = "checking" | "online" | "offline" | "unpaired";
 export type TvPowerStatus = "on" | "off" | "unknown";
 
 export interface TvStatusSnapshot {
   readonly network: TvNetworkStatus;
   readonly power: TvPowerStatus;
-  readonly rawPowerState: RawPowerState | undefined;
-  readonly device: TvDeviceInfo | undefined;
   readonly lastCheckedAt: Date | undefined;
   readonly errorMessage: string | undefined;
 }
@@ -17,40 +14,57 @@ export function createInitialTvStatus(): TvStatusSnapshot {
   return {
     network: "checking",
     power: "unknown",
-    rawPowerState: undefined,
-    device: undefined,
     lastCheckedAt: undefined,
     errorMessage: undefined,
   };
 }
 
-export function derivePowerStatus(
-  rawPowerState: RawPowerState | undefined,
-): TvPowerStatus {
-  if (rawPowerState === undefined) {
-    return "unknown";
-  }
-  const normalized = rawPowerState.trim().toLowerCase();
-  if (normalized === "on") {
-    return "on";
-  }
-  if (normalized === "standby" || normalized === "off") {
-    return "off";
-  }
-  return "unknown";
-}
-
-export function deriveTvStatusFromRestResult(
-  result: RestDeviceInfoResult,
-  checkedAt: Date,
-  previousDevice?: TvDeviceInfo | undefined,
+export function deriveTvStatusFromWs(
+  ws: WsConnectionSnapshot,
+  isOpen: boolean,
+  checkedAt: Date | undefined,
+  requiresPairing: boolean,
 ): TvStatusSnapshot {
-  if (result.ok) {
+  if (isOpen || ws.status === "connected") {
     return {
       network: "online",
-      power: derivePowerStatus(result.device.powerState),
-      rawPowerState: result.device.powerState,
-      device: result.device,
+      power: "on",
+      lastCheckedAt: checkedAt,
+      errorMessage: undefined,
+    };
+  }
+
+  if (ws.status === "connecting" || ws.status === "awaiting_approval") {
+    return {
+      network: "checking",
+      power: "unknown",
+      lastCheckedAt: checkedAt,
+      errorMessage: undefined,
+    };
+  }
+
+  if (ws.status === "unauthorized") {
+    return {
+      network: "offline",
+      power: "unknown",
+      lastCheckedAt: checkedAt,
+      errorMessage: ws.errorMessage,
+    };
+  }
+
+  if (ws.status === "error") {
+    return {
+      network: "offline",
+      power: ws.likelyTlsCertificateError ? "unknown" : "off",
+      lastCheckedAt: checkedAt,
+      errorMessage: ws.errorMessage,
+    };
+  }
+
+  if (requiresPairing) {
+    return {
+      network: "unpaired",
+      power: "unknown",
       lastCheckedAt: checkedAt,
       errorMessage: undefined,
     };
@@ -58,10 +72,8 @@ export function deriveTvStatusFromRestResult(
 
   return {
     network: "offline",
-    power: "unknown",
-    rawPowerState: undefined,
-    device: previousDevice,
+    power: "off",
     lastCheckedAt: checkedAt,
-    errorMessage: result.message,
+    errorMessage: undefined,
   };
 }

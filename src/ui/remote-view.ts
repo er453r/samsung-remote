@@ -2,7 +2,7 @@ import type {
   RemoteAppState,
   RemoteController,
 } from "../state/remote-controller";
-import { buildRestDeviceInfoUrl } from "../protocol/url";
+import { buildTlsTrustUrl, isSslPort } from "../protocol/url";
 import { getRequiredElement, isEditableTarget } from "./dom";
 
 interface ViewElements {
@@ -10,6 +10,7 @@ interface ViewElements {
   readonly tvModel: HTMLElement;
   readonly hostForm: HTMLFormElement;
   readonly hostInput: HTMLInputElement;
+  readonly wsPortSelect: HTMLSelectElement;
   readonly btnRefresh: HTMLButtonElement;
   readonly dotNetwork: HTMLElement;
   readonly labelNetwork: HTMLElement;
@@ -20,13 +21,10 @@ interface ViewElements {
   readonly btnWsConnect: HTMLButtonElement;
   readonly btnClearToken: HTMLButtonElement;
   readonly labelLastChecked: HTMLElement;
-  readonly labelFrameBadge: HTMLElement;
   readonly wsBanner: HTMLElement;
   readonly wsBannerText: HTMLElement;
   readonly wsCertLink: HTMLAnchorElement;
   readonly btnWsRetry: HTMLButtonElement;
-  readonly btnPowerOn: HTMLButtonElement;
-  readonly btnPowerOff: HTMLButtonElement;
   readonly btnPowerToggle: HTMLButtonElement;
   readonly btnPowerFullOff: HTMLButtonElement;
   readonly btnUp: HTMLButtonElement;
@@ -48,6 +46,7 @@ function queryElements(): ViewElements {
     tvModel: getRequiredElement("tv-model", HTMLElement),
     hostForm: getRequiredElement("host-form", HTMLFormElement),
     hostInput: getRequiredElement("host-input", HTMLInputElement),
+    wsPortSelect: getRequiredElement("ws-port-select", HTMLSelectElement),
     btnRefresh: getRequiredElement("btn-refresh", HTMLButtonElement),
     dotNetwork: getRequiredElement("dot-network", HTMLElement),
     labelNetwork: getRequiredElement("label-network", HTMLElement),
@@ -58,13 +57,10 @@ function queryElements(): ViewElements {
     btnWsConnect: getRequiredElement("btn-ws-connect", HTMLButtonElement),
     btnClearToken: getRequiredElement("btn-clear-token", HTMLButtonElement),
     labelLastChecked: getRequiredElement("label-last-checked", HTMLElement),
-    labelFrameBadge: getRequiredElement("label-frame-badge", HTMLElement),
     wsBanner: getRequiredElement("ws-banner", HTMLElement),
     wsBannerText: getRequiredElement("ws-banner-text", HTMLElement),
     wsCertLink: getRequiredElement("ws-cert-link", HTMLAnchorElement),
     btnWsRetry: getRequiredElement("btn-ws-retry", HTMLButtonElement),
-    btnPowerOn: getRequiredElement("btn-power-on", HTMLButtonElement),
-    btnPowerOff: getRequiredElement("btn-power-off", HTMLButtonElement),
     btnPowerToggle: getRequiredElement("btn-power-toggle", HTMLButtonElement),
     btnPowerFullOff: getRequiredElement("btn-power-full-off", HTMLButtonElement),
     btnUp: getRequiredElement("btn-up", HTMLButtonElement),
@@ -123,6 +119,11 @@ export class RemoteView {
       this.controller.updateHost(this.el.hostInput.value);
     });
 
+    this.el.wsPortSelect.addEventListener("change", () => {
+      const parsed = Number.parseInt(this.el.wsPortSelect.value, 10);
+      this.controller.updateWsPort(parsed);
+    });
+
     this.el.btnRefresh.addEventListener("click", () => {
       void this.controller.refreshStatus();
     });
@@ -137,14 +138,6 @@ export class RemoteView {
 
     this.el.btnClearToken.addEventListener("click", () => {
       this.controller.clearToken();
-    });
-
-    this.el.btnPowerOn.addEventListener("click", () => {
-      void this.controller.powerOn();
-    });
-
-    this.el.btnPowerOff.addEventListener("click", () => {
-      void this.controller.powerOffStandby();
     });
 
     this.el.btnPowerToggle.addEventListener("click", () => {
@@ -264,32 +257,25 @@ export class RemoteView {
   }
 
   private renderHeader(state: RemoteAppState): void {
-    const device = state.status.device;
-    this.el.tvName.textContent = device?.name ?? "Samsung Smart TV";
-
-    if (device !== undefined) {
-      const details = [device.modelName, device.os].filter(
-        (part): part is string => part !== undefined && part.length > 0,
-      );
-      this.el.tvModel.textContent = details.join(" · ");
-      this.el.labelFrameBadge.classList.toggle("hidden", !device.frameTvSupport);
-    } else if (state.status.network === "offline") {
-      this.el.tvModel.textContent = `${state.host}:${String(state.restPort)} unreachable`;
-      this.el.labelFrameBadge.classList.add("hidden");
-    } else {
-      this.el.tvModel.textContent = `Polling ${state.host}:${String(state.restPort)}…`;
-      this.el.labelFrameBadge.classList.add("hidden");
-    }
+    this.el.tvName.textContent = "Samsung Smart TV";
+    const scheme = isSslPort(state.wsPort) ? "wss" : "ws";
+    this.el.tvModel.textContent = `${scheme}://${state.host}:${String(state.wsPort)}`;
 
     if (document.activeElement !== this.el.hostInput) {
       this.el.hostInput.value = state.host;
     }
+    if (document.activeElement !== this.el.wsPortSelect) {
+      this.el.wsPortSelect.value = String(state.wsPort);
+    }
 
     const seconds = Math.round(state.pollIntervalMs / 1000);
-    if (state.status.lastCheckedAt !== undefined) {
-      this.el.labelLastChecked.textContent = `Checked ${formatTime(state.status.lastCheckedAt)} · every ${String(seconds)}s`;
+    if (state.status.network === "unpaired") {
+      this.el.labelLastChecked.textContent =
+        "Click Connect or any button to pair · auto-checks every 5s once paired";
+    } else if (state.status.lastCheckedAt !== undefined) {
+      this.el.labelLastChecked.textContent = `WS checked ${formatTime(state.status.lastCheckedAt)} · every ${String(seconds)}s`;
     } else {
-      this.el.labelLastChecked.textContent = `Polling every ${String(seconds)}s…`;
+      this.el.labelLastChecked.textContent = `Checking WebSocket every ${String(seconds)}s…`;
     }
   }
 
@@ -298,12 +284,17 @@ export class RemoteView {
       case "online":
         this.el.dotNetwork.className = "h-2.5 w-2.5 rounded-full bg-emerald-400";
         this.el.labelNetwork.className = "text-sm font-semibold text-emerald-300";
-        this.el.labelNetwork.textContent = "Online";
+        this.el.labelNetwork.textContent = "Open";
         break;
       case "offline":
         this.el.dotNetwork.className = "h-2.5 w-2.5 rounded-full bg-rose-500";
         this.el.labelNetwork.className = "text-sm font-semibold text-rose-300";
-        this.el.labelNetwork.textContent = "Offline";
+        this.el.labelNetwork.textContent = "Unavailable";
+        break;
+      case "unpaired":
+        this.el.dotNetwork.className = "h-2.5 w-2.5 rounded-full bg-slate-500";
+        this.el.labelNetwork.className = "text-sm font-semibold text-slate-300";
+        this.el.labelNetwork.textContent = "Not Paired";
         break;
       case "checking":
         this.el.dotNetwork.className =
@@ -322,8 +313,7 @@ export class RemoteView {
       case "off":
         this.el.dotPower.className = "h-2.5 w-2.5 rounded-full bg-slate-500";
         this.el.labelPower.className = "text-sm font-semibold text-slate-300";
-        this.el.labelPower.textContent =
-          state.status.rawPowerState === "standby" ? "Off (Standby)" : "Off";
+        this.el.labelPower.textContent = "Off";
         break;
       case "unknown":
         this.el.dotPower.className = "h-2.5 w-2.5 rounded-full bg-slate-600";
@@ -338,7 +328,8 @@ export class RemoteView {
     this.el.btnClearToken.classList.toggle("hidden", !ws.hasToken);
     this.el.btnWsConnect.textContent =
       ws.status === "connected" ? "Connected" : "Connect";
-    this.el.btnWsConnect.disabled = ws.status === "connected" || state.busyLabel !== undefined;
+    this.el.btnWsConnect.disabled =
+      ws.status === "connected" || state.busyLabel !== undefined;
 
     switch (ws.status) {
       case "connected":
@@ -361,12 +352,12 @@ export class RemoteView {
         break;
       case "error":
         this.el.dotWs.className = "h-2 w-2 shrink-0 rounded-full bg-rose-500";
-        this.el.labelWs.textContent = "Remote WS: Connection error";
+        this.el.labelWs.textContent = "Remote WS: Unavailable";
         break;
       case "disconnected":
         this.el.dotWs.className = "h-2 w-2 shrink-0 rounded-full bg-slate-500";
         this.el.labelWs.textContent = ws.hasToken
-          ? "Remote WS: Ready (paired)"
+          ? "Remote WS: Disconnected (paired)"
           : "Remote WS: Ready (connects on click)";
         break;
     }
@@ -387,11 +378,15 @@ export class RemoteView {
           ws.errorMessage ?? "Unable to connect to the TV WebSocket API.";
       }
 
-      const showCertLink = ws.likelyTlsCertificateError && state.wsPort === 8002;
+      const showCertLink =
+        isSslPort(state.wsPort) &&
+        (ws.likelyTlsCertificateError ||
+          (ws.status === "error" &&
+            (ws.errorMessage?.toLowerCase().includes("certificate") ?? false)));
       this.el.wsCertLink.classList.toggle("hidden", !showCertLink);
       if (showCertLink) {
         try {
-          this.el.wsCertLink.href = buildRestDeviceInfoUrl(state.host, 8002);
+          this.el.wsCertLink.href = buildTlsTrustUrl(state.host, state.wsPort);
         } catch {
           this.el.wsCertLink.classList.add("hidden");
         }
@@ -401,26 +396,19 @@ export class RemoteView {
 
   private renderButtons(state: RemoteAppState): void {
     const busy = state.busyLabel !== undefined;
-    const offline = state.status.network === "offline";
-    const isOn = state.status.power === "on";
-    const isOff = state.status.power === "off";
 
-    this.el.btnPowerOn.disabled = busy || offline || isOn;
-    this.el.btnPowerOff.disabled = busy || offline || isOff;
-    this.el.btnPowerToggle.disabled = busy || offline;
-    this.el.btnPowerFullOff.disabled = busy || offline;
-
-    const navDisabled = busy || offline;
-    this.el.btnUp.disabled = navDisabled;
-    this.el.btnDown.disabled = navDisabled;
-    this.el.btnLeft.disabled = navDisabled;
-    this.el.btnRight.disabled = navDisabled;
-    this.el.btnAccept.disabled = navDisabled;
-    this.el.btnBack.disabled = navDisabled;
-    this.el.btnHome.disabled = navDisabled;
-    this.el.btnMenu.disabled = navDisabled;
-    this.el.btnVolUp.disabled = navDisabled;
-    this.el.btnVolDown.disabled = navDisabled;
+    this.el.btnPowerToggle.disabled = busy;
+    this.el.btnPowerFullOff.disabled = busy;
+    this.el.btnUp.disabled = busy;
+    this.el.btnDown.disabled = busy;
+    this.el.btnLeft.disabled = busy;
+    this.el.btnRight.disabled = busy;
+    this.el.btnAccept.disabled = busy;
+    this.el.btnBack.disabled = busy;
+    this.el.btnHome.disabled = busy;
+    this.el.btnMenu.disabled = busy;
+    this.el.btnVolUp.disabled = busy;
+    this.el.btnVolDown.disabled = busy;
   }
 
   private renderFeedback(state: RemoteAppState): void {
@@ -448,11 +436,12 @@ export class RemoteView {
 
     if (state.status.network === "offline" && state.status.errorMessage !== undefined) {
       this.el.labelFeedback.className = "text-xs text-rose-300";
-      this.el.labelFeedback.textContent = `Status check failed: ${state.status.errorMessage}`;
+      this.el.labelFeedback.textContent = state.status.errorMessage;
       return;
     }
 
     this.el.labelFeedback.className = "text-xs text-slate-400";
-    this.el.labelFeedback.textContent = "Ready. Status updates every 5 seconds.";
+    this.el.labelFeedback.textContent =
+      "Ready. WebSocket status updates every 5 seconds once paired.";
   }
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildRemoteWsUrl,
-  buildRestDeviceInfoUrl,
+  buildTlsTrustUrl,
   encodeClientName,
   isSslPort,
 } from "../../src/protocol/url";
@@ -17,11 +17,11 @@ describe("protocol/url", () => {
     expect(encodeClientName("Salon TV")).toBe("U2Fsb24gVFY=");
   });
 
-  it("builds REST device info URLs for HTTP 8001 and HTTPS 8002", () => {
-    expect(buildRestDeviceInfoUrl("192.168.1.4", 8001)).toBe(
-      "http://192.168.1.4:8001/api/v2/",
+  it("builds HTTPS certificate trust URL for port 8002", () => {
+    expect(buildTlsTrustUrl("192.168.1.4")).toBe(
+      "https://192.168.1.4:8002/api/v2/",
     );
-    expect(buildRestDeviceInfoUrl("192.168.1.4", 8002)).toBe(
+    expect(buildTlsTrustUrl("192.168.1.4", 8002)).toBe(
       "https://192.168.1.4:8002/api/v2/",
     );
   });
@@ -51,8 +51,13 @@ describe("protocol/url", () => {
   });
 
   it("throws on empty host", () => {
-    expect(() => buildRestDeviceInfoUrl("   ", 8001)).toThrow(
-      "TV host cannot be empty",
-    );
+    expect(() => buildTlsTrustUrl("   ")).toThrow("TV host cannot be empty");
+    expect(() =>
+      buildRemoteWsUrl({
+        host: "   ",
+        port: 8002,
+        clientName: "SamsungWebRemote",
+      }),
+    ).toThrow("TV host cannot be empty");
   });
 });

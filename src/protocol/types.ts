@@ -14,21 +14,6 @@ export interface RemoteControlCommand {
   readonly params: SendRemoteKeyParams;
 }
 
-export type RawPowerState = "on" | "standby" | string;
-
-export interface TvDeviceInfo {
-  readonly id: string;
-  readonly name: string;
-  readonly modelName: string;
-  readonly os: string | undefined;
-  readonly powerState: RawPowerState | undefined;
-  readonly tokenAuthSupport: boolean;
-  readonly frameTvSupport: boolean;
-  readonly networkType: string | undefined;
-  readonly wifiMac: string | undefined;
-  readonly version: string | undefined;
-}
-
 export interface WsChannelConnectEvent {
   readonly type: "channel.connect";
   readonly token: string | undefined;
@@ -37,6 +22,11 @@ export interface WsChannelConnectEvent {
 
 export interface WsChannelUnauthorizedEvent {
   readonly type: "channel.unauthorized";
+  readonly raw: Record<string, unknown>;
+}
+
+export interface WsChannelTimeoutEvent {
+  readonly type: "channel.timeout";
   readonly raw: Record<string, unknown>;
 }
 
@@ -61,6 +51,7 @@ export interface WsOtherEvent {
 export type WsInboundEvent =
   | WsChannelConnectEvent
   | WsChannelUnauthorizedEvent
+  | WsChannelTimeoutEvent
   | WsErrorEvent
   | WsIgnoredStartupEvent
   | WsOtherEvent;
